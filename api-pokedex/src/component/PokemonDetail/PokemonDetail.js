@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { getPokemonDetails } from '../../api/pokemonApi';
+import { getPokemonDetails, getMovesInfoBatch } from '../../api/pokemonApi';
 import TypeBadge from '../TypeBadge/TypeBadge';
 import { useTeam } from '../../context/TeamContext';
 import {
@@ -9,6 +9,7 @@ import {
   formatPokemonId,
   getStatColor,
 } from '../../data/pokemonConstants';
+import { formatMultiplier, getDefensiveMatchups } from '../../data/typeChart';
 
 export default function PokemonDetail() {
   const { id } = useParams();
@@ -19,6 +20,12 @@ export default function PokemonDetail() {
   const [error, setError] = useState(null);
   const [isShiny, setIsShiny] = useState(false);
   const [isPlayingCry, setIsPlayingCry] = useState(false);
+  const [movesMap, setMovesMap] = useState({});
+  const [movesLoading, setMovesLoading] = useState(false);
+  const [hoveredAbility, setHoveredAbility] = useState(null);
+  const [pinnedAbility, setPinnedAbility] = useState(null);
+  const [hoveredMove, setHoveredMove] = useState(null);
+  const [pinnedMove, setPinnedMove] = useState(null);
   const audioRef = useRef(null);
 
   const { isInTeam, toggleTeam, isFull, maxSize } = useTeam();
@@ -29,6 +36,11 @@ export default function PokemonDetail() {
     setError(null);
     setIsShiny(false);
     setIsPlayingCry(false);
+    setMovesMap({});
+    setHoveredAbility(null);
+    setPinnedAbility(null);
+    setHoveredMove(null);
+    setPinnedMove(null);
 
     if (!Number.isInteger(numericId) || numericId < 1) {
       setError('Numéro de Pokémon invalide.');
@@ -59,6 +71,39 @@ export default function PokemonDetail() {
       }
     };
   }, [numericId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!pokemon?.moves?.length) return undefined;
+
+    setMovesLoading(true);
+    getMovesInfoBatch(pokemon.moves.map((m) => m.slug)).then((detailsList) => {
+      if (cancelled) return;
+      const nextMap = {};
+      detailsList.forEach((item) => {
+        if (item?.slug) nextMap[item.slug] = item;
+      });
+      setMovesMap(nextMap);
+      setMovesLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pokemon]);
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setHoveredAbility(null);
+        setPinnedAbility(null);
+        setHoveredMove(null);
+        setPinnedMove(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const handlePlayCry = () => {
     if (!pokemon?.cry) return;
@@ -114,6 +159,11 @@ export default function PokemonDetail() {
   const inTeam = isInTeam(pokemon.id);
   const teamDisabled = !inTeam && isFull;
   const displayedArtwork = isShiny && pokemon.artworkShiny ? pokemon.artworkShiny : pokemon.artwork;
+  const { weaknesses, resistances, immunities } = getDefensiveMatchups(pokemon.types);
+  const activeAbilitySlug = hoveredAbility || pinnedAbility;
+  const activeAbility = pokemon.abilities.find((a) => a.slug === activeAbilitySlug) || null;
+  const activeMoveSlug = hoveredMove || pinnedMove;
+  const activeMove = activeMoveSlug ? movesMap[activeMoveSlug] || null : null;
 
   return (
     <article>
@@ -283,15 +333,51 @@ export default function PokemonDetail() {
               Talents
             </span>
             <div className="chips-list">
-              {pokemon.abilities.map((ability) => (
-                <span
-                  key={ability.name}
-                  className={`ability-chip${ability.isHidden ? ' hidden' : ''}`}
-                >
-                  {ability.name}
-                  {ability.isHidden ? ' (caché)' : ''}
-                </span>
-              ))}
+              {pokemon.abilities.map((ability) => {
+                const isSelected = activeAbilitySlug === ability.slug;
+                return (
+                  <button
+                    key={ability.slug}
+                    type="button"
+                    className={`ability-chip ability-chip--interactive${
+                      ability.isHidden ? ' hidden' : ''
+                    }${isSelected ? ' is-active' : ''}`}
+                    onMouseEnter={() => setHoveredAbility(ability.slug)}
+                    onMouseLeave={() => setHoveredAbility(null)}
+                    onFocus={() => setHoveredAbility(ability.slug)}
+                    onBlur={() => setHoveredAbility(null)}
+                    onClick={() =>
+                      setPinnedAbility((prev) =>
+                        prev === ability.slug ? null : ability.slug
+                      )
+                    }
+                    aria-expanded={isSelected}
+                  >
+                    {ability.nameFr}
+                    {ability.isHidden ? ' (caché)' : ''}
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              className={`info-box${activeAbility ? ' info-box--active' : ''}`}
+              aria-live="polite"
+            >
+              {activeAbility ? (
+                <>
+                  <div className="info-box-header">
+                    <strong>{activeAbility.nameFr}</strong>
+                    {activeAbility.isHidden && (
+                      <span className="info-tag">Talent caché</span>
+                    )}
+                  </div>
+                  <p className="info-box-desc">{activeAbility.descriptionFr}</p>
+                </>
+              ) : (
+                <p className="info-box-placeholder">
+                  Survole ou clique sur un talent pour afficher sa description en français.
+                </p>
+              )}
             </div>
           </div>
 
@@ -327,15 +413,133 @@ export default function PokemonDetail() {
           </div>
         </section>
 
+        <section className="detail-card" style={{ gridColumn: '1 / -1' }}>
+          <h2>Faiblesses & Résistances</h2>
+          <div className="matchups-grid">
+            <div className="matchup-group">
+              <span className="field-label">Faiblesses ({weaknesses.length})</span>
+              {weaknesses.length > 0 ? (
+                <div className="matchup-list">
+                  {weaknesses.map(({ type, multiplier }) => (
+                    <span
+                      key={type}
+                      className={`matchup-pill${multiplier >= 4 ? ' matchup-pill--quad' : ''}`}
+                    >
+                      <TypeBadge typeKey={type} size="sm" />
+                      <span className="matchup-mult matchup-mult--weak">
+                        {formatMultiplier(multiplier)}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="field-hint">Aucune faiblesse.</p>
+              )}
+            </div>
+
+            <div className="matchup-group">
+              <span className="field-label">Résistances ({resistances.length})</span>
+              {resistances.length > 0 ? (
+                <div className="matchup-list">
+                  {resistances.map(({ type, multiplier }) => (
+                    <span key={type} className="matchup-pill">
+                      <TypeBadge typeKey={type} size="sm" />
+                      <span className="matchup-mult matchup-mult--resist">
+                        {formatMultiplier(multiplier)}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="field-hint">Aucune résistance.</p>
+              )}
+            </div>
+
+            <div className="matchup-group">
+              <span className="field-label">Immunités ({immunities.length})</span>
+              {immunities.length > 0 ? (
+                <div className="matchup-list">
+                  {immunities.map(({ type }) => (
+                    <span key={type} className="matchup-pill">
+                      <TypeBadge typeKey={type} size="sm" />
+                      <span className="matchup-mult matchup-mult--immune">×0</span>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="field-hint">Aucune immunité.</p>
+              )}
+            </div>
+          </div>
+        </section>
+
         {pokemon.moves.length > 0 && (
           <section className="detail-card" style={{ gridColumn: '1 / -1' }}>
-            <h2>Attaques principales</h2>
+            <div className="field-label-row" style={{ marginBottom: '12px' }}>
+              <h2 style={{ margin: 0 }}>Techniques principales</h2>
+              {movesLoading && (
+                <span className="field-hint">Traduction des techniques en cours…</span>
+              )}
+            </div>
+
+            <div
+              className={`info-box move-info-box${activeMove ? ' info-box--active' : ''}`}
+              aria-live="polite"
+            >
+              {activeMove ? (
+                <>
+                  <div className="info-box-header">
+                    <strong>{activeMove.nameFr}</strong>
+                    <TypeBadge typeKey={activeMove.type} size="sm" />
+                    <span className="info-tag">{activeMove.damageClass}</span>
+                    <span className="move-stats-inline">
+                      Puissance : <strong>{activeMove.power ?? '—'}</strong> · Précision :{' '}
+                      <strong>{activeMove.accuracy ? `${activeMove.accuracy} %` : '—'}</strong> · PP :{' '}
+                      <strong>{activeMove.pp ?? '—'}</strong>
+                    </span>
+                  </div>
+                  <p className="info-box-desc">{activeMove.descriptionFr}</p>
+                </>
+              ) : (
+                <p className="info-box-placeholder">
+                  Survole ou clique sur une technique ci-dessous pour voir son type, sa puissance et sa description en français.
+                </p>
+              )}
+            </div>
+
             <div className="chips-list">
-              {pokemon.moves.map((move) => (
-                <span key={move} className="move-chip">
-                  {move}
-                </span>
-              ))}
+              {pokemon.moves.map((move) => {
+                const detail = movesMap[move.slug];
+                const moveType = detail?.type;
+                const dotColor = moveType ? TYPE_META[moveType]?.color : null;
+                const isSelected = activeMoveSlug === move.slug;
+                return (
+                  <button
+                    key={move.slug}
+                    type="button"
+                    className={`move-chip move-chip--interactive${
+                      isSelected ? ' is-active' : ''
+                    }`}
+                    onMouseEnter={() => setHoveredMove(move.slug)}
+                    onMouseLeave={() => setHoveredMove(null)}
+                    onFocus={() => setHoveredMove(move.slug)}
+                    onBlur={() => setHoveredMove(null)}
+                    onClick={() =>
+                      setPinnedMove((prev) => (prev === move.slug ? null : move.slug))
+                    }
+                    aria-expanded={isSelected}
+                  >
+                    {dotColor && (
+                      <span
+                        className="move-type-dot"
+                        style={{ backgroundColor: dotColor }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{detail?.nameFr || move.nameFr}</span>
+                  </button>
+                );
+              })}
             </div>
           </section>
         )}

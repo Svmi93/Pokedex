@@ -76,7 +76,7 @@ export default function Pokemons() {
               className="input-control"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ex : pikachu, #025, 150..."
+              placeholder="Ex : dracaufeu, évoli, méga, #025..."
               autoComplete="off"
             />
           </div>

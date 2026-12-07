@@ -1,4 +1,5 @@
 import { api } from './config';
+import frenchNames from '../data/frenchNames.json';
 import {
   MAX_STANDARD_POKEMON_ID,
   STAT_LABELS,
@@ -8,6 +9,7 @@ import {
   formatFrenchPokemonTitle,
   formatSlug,
   getArtworkUrl,
+  normalizeText,
 } from '../data/pokemonConstants';
 
 let allPokemonIndexCache = null;
@@ -15,6 +17,14 @@ const pokemonCache = new Map();
 const speciesCache = new Map();
 const typeIdsCache = new Map();
 const evolutionChainCache = new Map();
+const abilityCache = new Map();
+const moveCache = new Map();
+
+const DAMAGE_CLASS_FR = {
+  physical: 'Physique',
+  special: 'Spéciale',
+  status: 'Statut',
+};
 
 function cleanFlavorText(text) {
   return String(text || '')
@@ -23,7 +33,10 @@ function cleanFlavorText(text) {
     .trim();
 }
 
-function getFrenchBaseName(speciesData, fallbackEn) {
+function getFrenchBaseName(speciesId, speciesData, fallbackEn) {
+  if (speciesId && frenchNames[speciesId]) {
+    return frenchNames[speciesId];
+  }
   const entry = speciesData?.names?.find((n) => n.language?.name === 'fr');
   return entry?.name || formatSlug(fallbackEn);
 }
@@ -102,10 +115,12 @@ export async function getAllPokemonIndex() {
 
   const exactMap = new Map();
   const firstSegmentMap = new Map();
+  const idToBaseSlug = new Map();
 
   for (const entry of rawEntries) {
     if (entry.id <= MAX_STANDARD_POKEMON_ID) {
       exactMap.set(entry.nameEn, entry.id);
+      idToBaseSlug.set(entry.id, entry.nameEn);
       const firstSeg = entry.nameEn.split('-')[0];
       if (!firstSegmentMap.has(firstSeg)) {
         firstSegmentMap.set(firstSeg, entry.id);
@@ -119,10 +134,19 @@ export async function getAllPokemonIndex() {
       const speciesId = isStandard
         ? entry.id
         : resolveSpeciesIdFromName(entry.nameEn, exactMap, firstSegmentMap) || entry.id;
+      const baseSlug = idToBaseSlug.get(speciesId) || entry.nameEn;
+      const baseNameFr = frenchNames[speciesId] || formatSlug(baseSlug);
+      const nameFr = formatFrenchPokemonTitle(baseNameFr, entry.nameEn, baseSlug, isStandard);
+      const paddedSpecies = String(speciesId).padStart(3, '0');
+      const searchText = normalizeText(
+        `${speciesId} ${paddedSpecies} ${entry.id} ${nameFr} ${baseNameFr} ${entry.nameEn.replace(/-/g, ' ')}`
+      );
 
       return {
         ...entry,
         speciesId,
+        nameFr,
+        searchText,
         formCategory: classifyFormCategory(entry.id, entry.nameEn),
       };
     })
@@ -138,6 +162,7 @@ export async function getAllPokemonIndex() {
 }
 
 export function getCachedFrenchName(speciesId) {
+  if (frenchNames[speciesId]) return frenchNames[speciesId];
   const species = speciesCache.get(Number(speciesId));
   if (!species) return null;
   const entry = species.names?.find((n) => n.language?.name === 'fr');
@@ -181,10 +206,10 @@ export async function getPokemonCardData(id) {
   const numericId = Number(id);
   const pokemon = await fetchRawPokemon(numericId);
   const speciesId = extractIdFromUrl(pokemon.species?.url) || numericId;
-  const species = await fetchRawSpecies(speciesId);
+  const speciesSlug = pokemon.species?.name || pokemon.name;
 
-  const speciesSlug = species?.name || pokemon.species?.name || pokemon.name;
-  const baseNameFr = getFrenchBaseName(species, speciesSlug);
+  const species = frenchNames[speciesId] ? null : await fetchRawSpecies(speciesId);
+  const baseNameFr = getFrenchBaseName(speciesId, species, speciesSlug);
   const isDefault = Boolean(pokemon.is_default);
   const nameFr = formatFrenchPokemonTitle(baseNameFr, pokemon.name, speciesSlug, isDefault);
 
@@ -230,10 +255,10 @@ async function fetchEvolutionChain(chainUrl) {
     const stages = flattenEvolutionChain(data.chain);
     const enriched = await Promise.all(
       stages.map(async (stage) => {
-        const sp = await fetchRawSpecies(stage.id);
+        const sp = frenchNames[stage.id] ? null : await fetchRawSpecies(stage.id);
         return {
           ...stage,
-          nameFr: getFrenchBaseName(sp, stage.nameEn),
+          nameFr: getFrenchBaseName(stage.id, sp, stage.nameEn),
           artwork: getArtworkUrl(stage.id, false),
         };
       })
@@ -245,16 +270,126 @@ async function fetchEvolutionChain(chainUrl) {
   }
 }
 
+export async function getAbilityInfo(slug) {
+  if (!slug) return null;
+  if (abilityCache.has(slug)) return abilityCache.get(slug);
+  try {
+    const { data } = await api.get(`ability/${slug}`);
+    const frName =
+      data.names?.find((n) => n.language?.name === 'fr')?.name || formatSlug(slug);
+    const frFlavors = (data.flavor_text_entries || []).filter(
+      (e) => e.language?.name === 'fr'
+    );
+    const frEffect = (data.effect_entries || []).find(
+      (e) => e.language?.name === 'fr'
+    );
+    const enFlavors = (data.flavor_text_entries || []).filter(
+      (e) => e.language?.name === 'en'
+    );
+    const enEffect = (data.effect_entries || []).find(
+      (e) => e.language?.name === 'en'
+    );
+
+    const rawDesc =
+      (frFlavors.length > 0 && frFlavors[frFlavors.length - 1].flavor_text) ||
+      frEffect?.short_effect ||
+      frEffect?.effect ||
+      (enFlavors.length > 0 && enFlavors[enFlavors.length - 1].flavor_text) ||
+      enEffect?.short_effect ||
+      'Aucune description disponible pour ce talent.';
+
+    const info = {
+      slug,
+      nameFr: frName,
+      descriptionFr: cleanFlavorText(rawDesc),
+    };
+    abilityCache.set(slug, info);
+    return info;
+  } catch {
+    return {
+      slug,
+      nameFr: formatSlug(slug),
+      descriptionFr: 'Description indisponible pour ce talent.',
+    };
+  }
+}
+
+export async function getMoveInfo(slug) {
+  if (!slug) return null;
+  if (moveCache.has(slug)) return moveCache.get(slug);
+  try {
+    const { data } = await api.get(`move/${slug}`);
+    const frName =
+      data.names?.find((n) => n.language?.name === 'fr')?.name || formatSlug(slug);
+    const frFlavors = (data.flavor_text_entries || []).filter(
+      (e) => e.language?.name === 'fr'
+    );
+    const enFlavors = (data.flavor_text_entries || []).filter(
+      (e) => e.language?.name === 'en'
+    );
+    const enEffect = (data.effect_entries || []).find(
+      (e) => e.language?.name === 'en'
+    );
+
+    const rawDesc =
+      (frFlavors.length > 0 && frFlavors[frFlavors.length - 1].flavor_text) ||
+      (enFlavors.length > 0 && enFlavors[enFlavors.length - 1].flavor_text) ||
+      enEffect?.short_effect ||
+      'Aucune description disponible pour cette technique.';
+
+    const info = {
+      slug,
+      nameFr: frName,
+      descriptionFr: cleanFlavorText(rawDesc),
+      type: data.type?.name || 'normal',
+      damageClass: DAMAGE_CLASS_FR[data.damage_class?.name] || 'Statut',
+      power: data.power,
+      accuracy: data.accuracy,
+      pp: data.pp,
+    };
+    moveCache.set(slug, info);
+    return info;
+  } catch {
+    return {
+      slug,
+      nameFr: formatSlug(slug),
+      descriptionFr: 'Description indisponible pour cette technique.',
+      type: 'normal',
+      damageClass: '—',
+      power: null,
+      accuracy: null,
+      pp: null,
+    };
+  }
+}
+
+export async function getMovesInfoBatch(slugs = []) {
+  return Promise.all(slugs.map((slug) => getMoveInfo(slug)));
+}
+
 export async function getPokemonDetails(id) {
   const numericId = Number(id);
   const pokemon = await fetchRawPokemon(numericId);
   const speciesId = extractIdFromUrl(pokemon.species?.url) || numericId;
   const species = await fetchRawSpecies(speciesId);
 
-  const evolutions = await fetchEvolutionChain(species?.evolution_chain?.url);
+  const [evolutions, abilities] = await Promise.all([
+    fetchEvolutionChain(species?.evolution_chain?.url),
+    Promise.all(
+      pokemon.abilities.map(async (a) => {
+        const info = await getAbilityInfo(a.ability.name);
+        return {
+          slug: a.ability.name,
+          nameFr: info?.nameFr || formatSlug(a.ability.name),
+          descriptionFr: info?.descriptionFr || '',
+          isHidden: a.is_hidden,
+        };
+      })
+    ),
+  ]);
 
   const speciesSlug = species?.name || pokemon.species?.name || pokemon.name;
-  const baseNameFr = getFrenchBaseName(species, speciesSlug);
+  const baseNameFr = getFrenchBaseName(speciesId, species, speciesSlug);
   const isDefault = Boolean(pokemon.is_default);
   const nameFr = formatFrenchPokemonTitle(baseNameFr, pokemon.name, speciesSlug, isDefault);
 
@@ -304,11 +439,11 @@ export async function getPokemonDetails(id) {
     weightKg: (pokemon.weight / 10).toFixed(1),
     stats,
     totalStats,
-    abilities: pokemon.abilities.map((a) => ({
-      name: formatSlug(a.ability.name),
-      isHidden: a.is_hidden,
+    abilities,
+    moves: pokemon.moves.slice(0, 24).map((m) => ({
+      slug: m.move.name,
+      nameFr: moveCache.get(m.move.name)?.nameFr || formatSlug(m.move.name),
     })),
-    moves: pokemon.moves.slice(0, 24).map((m) => formatSlug(m.move.name)),
     cry: pokemon.cries?.latest || pokemon.cries?.legacy || null,
     evolutions,
     varieties,

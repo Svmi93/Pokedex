@@ -3,7 +3,6 @@ import {
   getAllPokemonIndex,
   getPokemonIdsByType,
   getPokemonCardData,
-  getCachedFrenchName,
 } from '../api/pokemonApi';
 import { GENERATIONS, PAGE_SIZE, normalizeText } from '../data/pokemonConstants';
 
@@ -88,7 +87,8 @@ export function usePokemonCatalog() {
 
   const filteredList = useMemo(() => {
     const gen = GENERATIONS.find((g) => g.id === selectedGen) || GENERATIONS[0];
-    const query = normalizeText(search).replace(/^#/, '');
+    const normalizedQuery = normalizeText(search).replace(/#/g, '');
+    const tokens = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
 
     return index.filter((item) => {
       if (selectedForm === 'standard' && item.formCategory !== 'standard') return false;
@@ -108,21 +108,9 @@ export function usePokemonCatalog() {
 
       if (typeIdSet && !typeIdSet.has(item.id)) return false;
 
-      if (!query) return true;
+      if (tokens.length === 0) return true;
 
-      const speciesStr = String(item.speciesId);
-      const paddedSpecies = speciesStr.padStart(3, '0');
-      const idStr = String(item.id);
-      if (speciesStr === query || paddedSpecies.includes(query) || idStr === query) {
-        return true;
-      }
-
-      if (normalizeText(item.nameEn).includes(query)) return true;
-
-      const cachedFr = getCachedFrenchName(item.speciesId);
-      if (cachedFr && normalizeText(cachedFr).includes(query)) return true;
-
-      return false;
+      return tokens.every((token) => item.searchText.includes(token));
     });
   }, [index, selectedForm, selectedGen, typeIdSet, search]);
 
