@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { TeamProvider, useTeam } from './context/TeamContext';
 import Header from './component/Header/Header';
 import Accueil from './component/accueil/accueil';
