@@ -1,6 +1,6 @@
 export const MAX_STANDARD_POKEMON_ID = 1025;
 export const MAX_POKEMON_ID = MAX_STANDARD_POKEMON_ID;
-export const PAGE_SIZE = 48;
+export const PAGE_SIZE = 50;
 export const MAX_TEAM_SIZE = 6;
 
 export const TYPE_META = {
