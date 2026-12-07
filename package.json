@@ -1,8 +1,9 @@
 {
-  "dependencies": {
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-router-dom": "^7.1.1",
-    "web-vitals": "^4.2.4"
+  "name": "pokedex-workspace",
+  "private": true,
+  "scripts": {
+    "start": "npm --prefix api-pokedex start",
+    "build": "npm --prefix api-pokedex run build",
+    "install:app": "npm --prefix api-pokedex ci"
   }
 }

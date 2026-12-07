@@ -1,17 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import Pokemons from '../Pokemons/Pokemons';
-import './accueil.css';
 
+export default function Accueil() {
+  useEffect(() => {
+    document.title = 'Pokédex · Explorer';
+  }, []);
 
-function Accueil() {
-    return (
-        <div>
-            <h1>Bienvenue sur le Pokédex</h1>
-            <Pokemons />
-        </div>
-    );
+  return <Pokemons />;
 }
-
-export default Accueil;
-
-

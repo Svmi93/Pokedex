@@ -1,81 +1,88 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
+import { Link } from 'react-router-dom';
+import TypeBadge from '../TypeBadge/TypeBadge';
+import { useTeam } from '../../context/TeamContext';
+import {
+  FORM_CATEGORY_BADGES,
+  TYPE_META,
+  formatPokemonId,
+} from '../../data/pokemonConstants';
 
-const typeColors = {
-    normal: '#A8A77A',
-    fire: '#EE8130',
-    water: '#6390F0',
-    electric: '#F7D02C',
-    grass: '#7AC74C',
-    ice: '#96D9D6',
-    fighting: '#C22E28',
-    poison: '#A33EA1',
-    ground: '#E2BF65',
-    flying: '#A98FF3',
-    psychic: '#F95587',
-    bug: '#A6B91A',
-    rock: '#B6A136',
-    ghost: '#735797',
-    dragon: '#6F35FC',
-    dark: '#705746',
-    steel: '#B7B7CE',
-    fairy: '#D685AD',
-};
-function Pokemon({ pokemonUrl }) {
-    const [pokemon, setPokemon] = useState(null);
-    const [error, setError] = useState(null);
+export default function Pokemon({ pokemon, isAboveFold = false }) {
+  const { isInTeam, toggleTeam, isFull } = useTeam();
 
+  const primaryType = pokemon.types[0] || 'normal';
+  const typeMeta = TYPE_META[primaryType] || TYPE_META.normal;
+  const inTeam = isInTeam(pokemon.id);
+  const disabled = !inTeam && isFull;
+  const formTag =
+    pokemon.formCategory && pokemon.formCategory !== 'standard'
+      ? FORM_CATEGORY_BADGES[pokemon.formCategory]
+      : null;
 
-
-    useEffect(() => {
-        const fetchPokemonDetails = async () => {
-            try {
-                const response = await fetch(pokemonUrl);
-                const data = await response.json();
-                setPokemon(data);
-            } catch (err) {
-                setError("Erreur lors du chargement des détails du Pokémon");
-            }
-        };
-
-        fetchPokemonDetails();
-    }, [pokemonUrl]);
-
-    if (error) return <p>{error}</p>; 
-    if (!pokemon) return <p>Chargement du Pokémon...</p>; 
-
-    return (
-        <div
-        className="pokemon-card"
-        style={{
-            border: `3px solid ${
-                typeColors[pokemon.types[0].type.name] || '#000'
-            }`, 
-        }}
+  return (
+    <li
+      className="pokemon-card"
+      style={{
+        backgroundImage: `linear-gradient(180deg, ${typeMeta.tint} 0%, transparent 56%)`,
+      }}
     >
-            <h3>{pokemon.name}</h3>
-            <img src={pokemon.sprites.front_default} alt={pokemon.name} />
-            <p className="pokemon-types">
-                {pokemon.types.map((type) => (
-                    <span
-                        key={type.type.name}
-                        style={{
-                            backgroundColor: typeColors[type.type.name],
-                            color: 'white',
-                            padding: '5px 10px',
-                            borderRadius: '5px',
-                            margin: '0 5px',
-                            display: 'inline-block',
-                        }}
-                    >
-                        {type.type.name}
-                    </span>
-                ))}
-            </p>
-            <p className="pokemon-moves">Moves : {pokemon.moves.slice(0, 5).map(move => move.move.name).join(', ')}</p> {/* Limité à 5 moves */}
+      <button
+        type="button"
+        className={`card-team-btn${inTeam ? ' in-team' : ''}`}
+        onClick={() => toggleTeam(pokemon)}
+        disabled={disabled}
+        aria-pressed={inTeam}
+        aria-label={
+          inTeam
+            ? `Retirer ${pokemon.nameFr} de mon équipe`
+            : disabled
+            ? `Équipe complète, impossible d'ajouter ${pokemon.nameFr}`
+            : `Ajouter ${pokemon.nameFr} à mon équipe`
+        }
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill={inTeam ? 'currentColor' : 'none'}
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+        </svg>
+      </button>
+
+      <Link to={`/pokemon/${pokemon.id}`} className="pokemon-card-link">
+        <div className="pokemon-card-top">
+          <div className="pokemon-card-meta">
+            <span className="pokemon-number">
+              {formatPokemonId(pokemon.speciesId || pokemon.id)}
+            </span>
+            {formTag && <span className="form-tag">{formTag}</span>}
+          </div>
         </div>
-    );
+
+        <div className="pokemon-artwork-wrap">
+          <img
+            src={pokemon.artwork}
+            alt={pokemon.nameFr}
+            width="136"
+            height="136"
+            loading={isAboveFold ? undefined : 'lazy'}
+            className="pokemon-artwork"
+          />
+        </div>
+
+        <h2 className="pokemon-name">{pokemon.nameFr}</h2>
+
+        <div className="pokemon-types">
+          {pokemon.types.map((typeKey) => (
+            <TypeBadge key={typeKey} typeKey={typeKey} size="sm" />
+          ))}
+        </div>
+      </Link>
+    </li>
+  );
 }
-
-export default Pokemon;
-
-
